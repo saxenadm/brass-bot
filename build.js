@@ -1,7 +1,7 @@
 // Bundle the ES modules into one classic script (namespaces D, E, B, X) and inline it into the page.
 import fs from 'node:fs';
 
-const files = [['D', 'data.js'], ['E', 'engine.js'], ['V', 'value.js'], ['G', 'board.js'], ['B', 'bot.js'], ['X', 'describe.js'], ['R', 'review.js']];
+const files = [['D', 'data.js'], ['E', 'engine.js'], ['V', 'value.js'], ['G', 'board.js'], ['B', 'bot.js'], ['P', 'policy.js'], ['X', 'describe.js'], ['R', 'review.js']];
 const aliasOf = { './data.js': 'D', './engine.js': 'E', './value.js': 'V', './board.js': 'G', './bot.js': 'B', './describe.js': 'X', './review.js': 'R' };
 
 function wrap(ns, src) {
@@ -34,6 +34,10 @@ const PAGE_MODELS = [['models/position2.json', 'alt-2p'], ['models/full2p-positi
 // Without the weights (the public repository leaves models/ out; retrain them with tools/position-train.py) the page is
 // built without the Model preset for that setup.
 for (const [f, variant] of PAGE_MODELS.filter(([f]) => fs.existsSync(f) || (console.warn(`no ${f}: page built without it`), false))) bundle += `B.setValueModel(${JSON.stringify(JSON.parse(fs.readFileSync(f, 'utf8')))}, ${JSON.stringify(variant)});\n`;
+// Move scorers for the Model preset (owner, 21 Dec: 3 players, where it beat Model without it: place 1.79 vs 2.0).
+// Used only when CONFIG.scorerShortlist is on, which the page sets for Model alone.
+const PAGE_SCORERS = [['models/policy/full3p-policy3.json', 'full-3p']];
+for (const [f, variant] of PAGE_SCORERS.filter(([f]) => fs.existsSync(f) || (console.warn(`no ${f}: page built without it`), false))) bundle += `B.setMoveScorer(P.scorer(${JSON.stringify(JSON.parse(fs.readFileSync(f, 'utf8')))}), ${JSON.stringify(variant)});\n`;
 fs.mkdirSync('dist', { recursive: true });
 fs.writeFileSync('dist/core.js', bundle);
 const page = fs.readFileSync('page.html', 'utf8').replace('/*CORE*/', () => bundle.replace(/<\/script/g, '<\\/script'));

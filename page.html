@@ -180,7 +180,7 @@ function apply(m, bot = null) {
 // ---- search (web worker with main-thread fallback) ----
 let worker = null, workerUrl = null;
 try {
-  const src = document.getElementById('core').textContent + '\nself.onmessage=(e)=>{const d=e.data;if(d.job){self.postMessage({out:B.playBatch(d.job)});return;}B.CONFIG.valueTurns=d.valueTurns||0;const r=B.searchAction(d.state,{budget:d.budget,objective:d.objective,seed:d.seed,exclude:d.exclude,onProgress:(f)=>self.postMessage({progress:f})});self.postMessage({result:r});};';
+  const src = document.getElementById('core').textContent + '\nself.onmessage=(e)=>{const d=e.data;if(d.job){self.postMessage({out:B.playBatch(d.job)});return;}B.CONFIG.valueTurns=d.valueTurns||0;B.CONFIG.scorerShortlist=d.scorerShortlist||0;const r=B.searchAction(d.state,{budget:d.budget,objective:d.objective,seed:d.seed,exclude:d.exclude,onProgress:(f)=>self.postMessage({progress:f})});self.postMessage({result:r});};';
   workerUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
   worker = new Worker(workerUrl);
 } catch (e) { worker = null; }
@@ -204,7 +204,7 @@ function makePool() {
 }
 function think() {
   ui.thinking = true; ui.progress = 0; ui.bot = null; render();
-  const payload = { state: app.game, budget: simsNow(), objective: app.objective || 'lead', seed: Math.floor(Math.random() * 1e9), exclude: ui.exclude, valueTurns: modelOn() ? MODEL_TURNS : 0 };
+  const payload = { state: app.game, budget: simsNow(), objective: app.objective || 'lead', seed: Math.floor(Math.random() * 1e9), exclude: ui.exclude, valueTurns: modelOn() ? MODEL_TURNS : 0, scorerShortlist: modelOn() ? 1 : 0 };
   const t0 = Date.now();
   const done = (r) => { ui.thinking = false; ui.bot = { ...r, closeFor: B.moveKey(r.move), secs: ((Date.now() - t0) / 1000).toFixed(0), model: payload.valueTurns }; render(); };
   if (app.budget === 'Max') {
@@ -216,6 +216,7 @@ function think() {
     worker.postMessage(payload);
   } else {
     B.CONFIG.valueTurns = payload.valueTurns;
+    B.CONFIG.scorerShortlist = payload.scorerShortlist;
     B.searchActionAsync(payload.state, { ...payload, onProgress: (f) => { ui.progress = f; paintProgress(); } }).then(done);
   }
 }
@@ -249,7 +250,7 @@ function botPanel(s) {
     return `<div class="ticket bot"><h2>Bot's turn</h2><p class="muted" style="margin:4px 0 0">${s.actionsLeft} action${s.actionsLeft > 1 ? 's' : ''} left this turn. The bot picks one action at a time.</p>
     <div class="tabs">${Object.keys(BUDGETS).filter((b) => b !== 'Model' || hasModel()).map((b) => `<button class="${(b === 'Max' || b === 'Model' ? app.budget === b : app.budget !== 'Max' && app.budget !== 'Model' && simsNow() === BUDGETS[b]) ? 'on' : ''}" data-act="budget" data-b="${b}">${b}</button>`).join('')}</div>
     ${app.budget === 'Max' ? `<p class="muted" style="margin:6px 0 0">Max: every move the bot allows, 10,000 simulations shared between this device's cores.</p>`
-      : app.budget === 'Model' && hasModel() ? `<p class="muted" style="margin:6px 0 0">${modelOn() ? `Model: 1,000 simulations, each ${MODEL_TURNS} turns ahead, then the position model judges the position. ${D.VARIANTS[gameVariant()].players === 2 ? 'About as strong as Deep in tests, and much faster.' : (D.VARIANTS[gameVariant()].players === 3 ? 'Beat Normal in tests (finished first in 66% of 3-player games); not yet tested against Deep.' : 'Beat Normal in tests (finished first in 56% of 4-player games, average place 1.8); not yet tested against Deep.')}` : `Model works with "${B.OBJECTIVES[modelObjective()]}" only; with this objective it plays 1,000 simulations to the end.`}</p>`
+      : app.budget === 'Model' && hasModel() ? `<p class="muted" style="margin:6px 0 0">${modelOn() ? `Model: 1,000 simulations, each ${MODEL_TURNS} turns ahead, then the position model judges the position. ${D.VARIANTS[gameVariant()].players === 2 ? 'About as strong as Deep in tests, and much faster.' : (D.VARIANTS[gameVariant()].players === 3 ? 'Beat Normal in tests (finished first in 66% of 3-player games). A learned move scorer picks which moves it compares (average place 1.79 against 2.0 without it).' : 'Beat Normal in tests (finished first in 56% of 4-player games, average place 1.8); not yet tested against Deep.')}` : `Model works with "${B.OBJECTIVES[modelObjective()]}" only; with this objective it plays 1,000 simulations to the end.`}</p>`
       : `<input type="range" id="sims" min="0" max="${SIM_STEPS.length - 1}" step="1" value="${Math.max(0, SIM_STEPS.findIndex((v) => v >= simsNow()))}" style="width:100%;margin-top:10px" aria-label="Simulations per decision">
     <p class="muted" id="simslabel" style="margin:2px 0 0">${simsLabel(simsNow())}. More is stronger and slower.</p>`}
     <div class="tabs">${Object.entries(B.OBJECTIVES).map(([k, label]) => `<button class="${(app.objective || 'lead') === k ? 'on' : ''}" data-act="objective" data-o="${k}">${label}</button>`).join('')}</div>

@@ -2,6 +2,7 @@
   "name": "brass-bot",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Brass: Lancashire 2-player rules engine and Monte Carlo bot, with a phone page for live games",
   "scripts": {

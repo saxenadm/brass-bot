@@ -85,4 +85,8 @@ Rules follow the Roxley rulebook, plus the community 2-player variant (Alternate
 
 AlphaZero (Silver et al.) and Expert Iteration (Anthony et al., 2017) for the self-play loop; successive halving (Karnin et al., 2013); Gumbel search (Danihelka et al., 2022); and [AlphaBurgundy](https://tabletopzero.com/writing/building-alphaburgundy/) for the luck-versus-skill method and the squashed-lead score.
 
+## License
+
+The code is under the [MIT License](LICENSE). *Brass* and its artwork belong to their owners and are not covered by it.
+
 Brass Bot is an independent, non-commercial fan project, not affiliated with or endorsed by Roxley Games or the designers of *Brass*.
