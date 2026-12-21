@@ -1,0 +1,18 @@
+{
+  "name": "brass-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Brass: Lancashire 2-player rules engine and Monte Carlo bot, with a phone page for live games",
+  "scripts": {
+    "test": "node test.js",
+    "fuzz": "node fuzz.js 300",
+    "live": "node live.js",
+    "arena": "node arena.js 6 150 search,search",
+    "harness": "node tools/harness.mjs",
+    "heldout": "node tools/heldout.mjs new",
+    "build": "node build.js",
+    "check": "node test.js && node fuzz.js 100 && node live.js && node build.js"
+  },
+  "engines": { "node": ">=18" }
+}

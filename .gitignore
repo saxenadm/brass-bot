@@ -1,0 +1,16 @@
+node_modules/
+shots/
+data/
+.venv/
+__pycache__/
+worktrees/
+results/dashboard/games.json
+.DS_Store
+# Private in the public repository: regenerate with the tools (see README)
+models/
+results/
+fixtures/
+references/
+assets/
+dist/
+.venv/

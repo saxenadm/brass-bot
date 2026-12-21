@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brass Bot</title>
+<meta name="claude:search" content="A phone companion for playing the board game Brass: Lancashire against a computer opponent at a real table. You enter your own moves and the cards the bot draws; the bot proposes its moves with costs and reasons, using game simulations and a learned position model. Includes a board drawing, game review and feedback export.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a quiet table companion — clear, terse, trustworthy; the bot shows its working.
+   IDEA: a mill foreman's order slip — each move is a ticket with its costs itemised.
+   PICTURE: the current ticket (bot move or your move entry) sits at the top as the working surface.
+   COLOUR and TYPE: moss-green board field, brick-red for the Bot, slate-blue for You; Barlow Condensed titles, Barlow body.
+   LAYOUT: one calm column (max 720px): status strip, ticket, then log, board check and tools in folds. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f6f7f4,#111613);--card:light-dark(#ffffff,#1a211d);--ink:light-dark(#18201b,#e7ece8);--mut:light-dark(#5d6a62,#9aa89f);
+ --line:light-dark(#dde3de,#2b352f);--moss:light-dark(#2f5d46,#2f5d46);--mossInk:#eef5f0;
+ --bot:light-dark(#b5452f,#e0735b);--you:light-dark(#2f5f8a,#6fa3d6);--p2:light-dark(#2f7d4f,#6cc492);--p3:light-dark(#7a4a9a,#b98ad8);--warn:light-dark(#9a5b00,#f0b45a);--good:light-dark(#2f7d4f,#6cc492)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:32px}h2{font-size:24px}h3{font-size:19px}
+header{background:var(--moss);color:var(--mossInk);padding:14px max(4vw,14px) 12px}
+header .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;max-width:720px;margin:auto}
+header .sub{opacity:.85;font-size:15px}
+main{max-width:720px;margin:auto;padding:12px max(3vw,12px) 60px}
+.strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.pl{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.pl b{font-family:"Barlow Condensed",Barlow,system-ui,sans-serif;font-size:19px;color:var(--seat)}
+.pl .nums{display:flex;gap:12px;flex-wrap:wrap;font-size:15px;font-variant-numeric:tabular-nums}
+.pl.active{outline:2px solid var(--seat)}
+.mk{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;color:var(--mut);margin:-4px 2px 12px}
+.ticket{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px;box-shadow:0 1px 0 var(--line)}
+.ticket.bot{border-top:5px solid var(--bot)}.ticket.you{border-top:5px solid var(--seat,var(--you))}
+.ticket h2{margin-bottom:6px}
+.lines{margin:8px 0 0;padding-left:18px}.lines li{margin:2px 0}
+.meta{color:var(--mut);font-size:14px;margin-top:8px}
+button,select,textarea,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button.pri{background:var(--moss);color:var(--mossInk);border-color:var(--moss);font-weight:600}
+button.botb{background:var(--bot);border-color:var(--bot);color:#fff;font-weight:600}
+button.youb{background:var(--you);border-color:var(--you);color:#fff;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin-top:8px}
+.grid button{font-size:15px;padding:6px 6px;line-height:1.15;position:relative;text-align:center}
+.grid button.ind{background:light-dark(#f3efe2,#26251d)}
+.grid button .n{display:block;font-size:12px;color:var(--mut)}
+.grid button.on{outline:3px solid var(--you);outline-offset:-3px;font-weight:600}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;min-height:44px}
+.chip{border-radius:20px;padding:6px 12px;min-height:36px;background:light-dark(#e8efe9,#25302a);border:0}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 4px}
+.tabs button.on{background:var(--you);color:#fff;border-color:var(--you)}
+.opts{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.opt{text-align:left;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--card)}
+.opt.on{border:2px solid var(--you);background:light-dark(#eef4fa,#1b2733)}
+.opt small{display:block;color:var(--mut);font-size:14px}
+.grid.g2{grid-template-columns:repeat(2,1fr)}
+.linkbtn{background:none;border:0;padding:0;color:var(--mut);text-decoration:underline;font:inherit;cursor:pointer}
+.boardbox svg{width:100%;height:auto;display:block;border-radius:9px}
+.grp{font-family:"Barlow Condensed",Barlow,system-ui,sans-serif;font-size:17px;margin:10px 0 0;color:var(--mut)}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;background:var(--bot);transition:width .2s}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-top:10px}
+summary{padding:12px 14px;cursor:pointer;font-family:"Barlow Condensed",Barlow,system-ui,sans-serif;font-size:19px;font-weight:600;min-height:44px}
+details>div{padding:0 14px 14px}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.r{text-align:right;font-variant-numeric:tabular-nums}
+.tile{display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border-radius:6px;font-size:14px;white-space:nowrap}
+.tile.p0{background:light-dark(#f6dcd5,#3d211b);color:var(--ink)}.tile.p1{background:light-dark(#d8e6f3,#1d2c3b);color:var(--ink)}.tile.p2{background:light-dark(#dcefe0,#1b3324);color:var(--ink)}.tile.p3{background:light-dark(#ece0f4,#2c2036);color:var(--ink)}
+.tile.f{font-weight:600}
+.log{font-size:15px;margin:0;padding-left:18px}.log li{margin:3px 0}
+.note{background:light-dark(#fff6e5,#2b2414);border:1px solid light-dark(#f0d9a8,#4b3d1d);border-radius:9px;padding:10px 12px;margin-top:10px;font-size:15px}
+textarea{width:100%;min-height:90px;border-radius:9px;border:1px solid var(--line);background:var(--bg);padding:8px}
+.muted{color:var(--mut)}
+.big{font-size:40px;font-family:"Barlow Condensed",Barlow,system-ui,sans-serif;font-weight:600}
+label.tog{display:flex;align-items:center;gap:8px;margin-top:10px;min-height:44px}
+label.tog input{width:22px;height:22px}
+@media(max-width:600px){h1{font-size:28px}.pl .nums{gap:8px;font-size:14px}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+<script id="core">/*CORE*/</script>
+</head>
+<body>
+<header><div class="row"><h1>Brass Bot</h1><span class="sub" id="hdr">Lancashire · 2 players</span></div></header>
+<main id="app"></main>
+<script>
+{
+const BOT = 0, YOU = 1; // seat 0 is always the bot; in 2-player games seat 1 is "You"
+let NAMES = ['Bot', 'You'];
+const SEAT_COLOURS = ['var(--bot)', 'var(--you)', 'var(--p2)', 'var(--p3)'];
+const defaultNames = (n) => (n === 2 ? ['Bot', 'You'] : ['Bot', ...Array.from({ length: n - 1 }, (_, i) => `Player ${i + 2}`)]);
+function syncNames() { NAMES = app.game ? (app.game.names || ['Bot', 'You']) : setupNames(); }
+function setupNames() {
+  const n = D.VARIANTS[app.setupVariant || 'alt-2p'].players;
+  const nm = (app.setupNames && app.setupNames.length === n) ? app.setupNames : defaultNames(n);
+  return nm.map((x, i) => (i === 0 ? 'Bot' : (String(x || '').trim() || defaultNames(n)[i])));
+}
+const KEY = 'brass-bot-v1';
+// Card types of a variant's deck, in deck order (locations, then industries).
+const cardTypes = (variant) => [...new Set(D.VARIANTS[variant || 'alt-2p'].deck)];
+const SETUPS = ['alt-2p', 'full-2p', 'full-3p', 'full-4p']; // offered on the setup screen
+const SETUP_NOTES = {
+  'alt-2p': 'Community 2-player rules: Alternate Map (the side with the ! icon), 40-card cog deck, £25 each.',
+  'full-2p': "Roxley 2-player rules: Full Map, £30 each; the blue and teal location cards and the Cotton Mill cards are out of the deck, but those locations can still be built in.",
+  'full-3p': 'Roxley rules, 3 players: Full Map, £30 each, 54 cards (no teal Burnley or Colne cards, but those locations can still be built in). One person enters every human player\'s moves.',
+  'full-4p': 'Roxley rules, 4 players: Full Map, £30 each, all 64 cards. One person enters every human player\'s moves.',
+};
+const BUDGETS = { Fast: 150, Normal: 400, Model: 1000, Deep: 1200, Max: 10000 }; // Max: every move, on all cores (B.searchWide)
+// Model (7 Dec): 1,000 simulations that stop after MODEL_TURNS turns and ask the position model for the final margin.
+// Only for setups with a model (bundled by build.js) and the model's objective: 'Beat the leader' with 2 players,
+// 'Finish high' with 3-4. Tested: Alternate Map 58.3% against Deep (200 games, new deals), full map (full2p-position2, 10 Dec)
+// 55.5% against Deep (200 games, new deals), 3 players 66.1% wins and average place 1.46 against Normal (90 games, 8 Dec), 4 players 55.6% wins and
+// average place 1.76 against Normal (80 games, 8 Dec).
+const MODEL_TURNS = 4;
+const gameVariant = () => (app.game && app.game.variant) || app.setupVariant || 'alt-2p';
+const hasModel = () => !!B.getValueModel(gameVariant());
+const modelObjective = () => (D.VARIANTS[gameVariant()].players === 2 ? 'lead' : 'place');
+const modelOn = () => app.budget === 'Model' && hasModel() && (app.objective || 'lead') === modelObjective();
+// Simulations per decision: a slider over these steps, with Fast / Normal / Deep as presets. Max is a different search.
+const SIM_STEPS = [50, 75, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200, 4800, 6400];
+const simsNow = () => (app.budget === 'Max' ? BUDGETS.Max : (app.sims || BUDGETS[app.budget] || 400));
+const simsLabel = (n) => { const name = Object.keys(BUDGETS).find((k) => k !== 'Max' && k !== 'Model' && BUDGETS[k] === n); return `${n.toLocaleString()} simulations${name ? ` (${name})` : ''} · compares ${n >= B.CONFIG.deepBudget ? B.CONFIG.deepShortlist : B.shortlistFor(n)} moves`; };
+const budgetName = () => (app.budget === 'Max' ? 'Max' : modelOn() ? 'Model' : (Object.keys(BUDGETS).find((k) => k !== 'Max' && BUDGETS[k] === simsNow()) || `${simsNow()} simulations`));
+const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const short = (c) => (c.startsWith('L:') ? X.SHORT_LOC(c.slice(2)) : { cotton: 'Cotton', port: 'Port', shipyard: 'Shipyard', iron: 'Iron', coal: 'Coal' }[c.slice(2)]);
+
+let app = { game: null, history: [], log: [], feedback: [], budget: 'Normal', objective: 'lead', initial: null, record: [] };
+try { const raw = localStorage.getItem(KEY); if (raw) app = { ...app, ...JSON.parse(raw) }; } catch (e) { /* storage unavailable */ }
+const freshUi = () => ({ pick: [], order: [], cards: [], double: false, type: 'build', loc: '', sel: null, dcm: [], bot: null, thinking: false, progress: 0, exclude: [], report: null, reportKind: '', confirmNew: false, io: '', reviewOpen: false, wiz: {}, fullList: false, sellPick: {}, coal: [], coalFor: '' });
+let ui = freshUi();
+
+function save() { try { localStorage.setItem(KEY, JSON.stringify(app)); } catch (e) { /* ignore */ } }
+function snapshot() { app.history.push(JSON.stringify({ game: app.game, log: app.log, rec: (app.record || []).length })); if (app.history.length > 80) app.history.shift(); }
+function undo() { const h = app.history.pop(); if (!h) return; const o = JSON.parse(h); app.game = o.game; app.log = o.log; if (app.record && o.rec !== undefined) app.record.length = o.rec; ui = { ...freshUi(), budget: ui.budget }; save(); render(); }
+
+// ---- derived info ----
+function unseenCounts(s) {
+  const variant = s ? s.variant : app.setupVariant;
+  const n = {}; for (const c of cardTypes(variant)) n[c] = 0;
+  for (const c of D.fullDeck(variant || 'alt-2p')) n[c]++;
+  if (!s) return n;
+  for (const c of s.players[BOT].hand) if (c !== 'U') n[c]--;
+  for (const pl of s.players) for (const c of pl.discard) n[c]--;
+  return n;
+}
+const lvl = (pl) => E.incomeLevel(pl.incomeSpace);
+function logMove(s, m, extra = '') { app.log.unshift(`${s.era === 'canal' ? 'Canal' : 'Rail'} ${s.round} · ${NAMES[E.currentPlayer(s)]}: ${X.describeMove(s, m, NAMES).title}${extra}`); }
+function dcmSalesCount(m) { return m.type === 'sell' ? m.sales.filter((x) => x.dcm).length : 0; }
+function dcmDone(s, m, vals) {
+  const k = dcmSalesCount(m); if (!k) return true;
+  let pos = s.dcm.pos;
+  for (const v of vals) { pos -= v; if (pos >= E.M(s).dcmX) return true; }
+  return vals.length >= k;
+}
+function botInfo() {
+  // What the bot weighed for this decision, kept for the post-game review.
+  const r = ui.bot;
+  const alts = r.stats.slice(0, 6).map((x) => ({ title: X.describeMove(app.game, x.move, NAMES).title, n: x.n, mean: Math.round(x.mean * 10) / 10, chosen: B.moveKey(x.move) === B.moveKey(r.move), ...(x.vp ? { vp: x.vp.map((v) => Math.round(v * 10) / 10) } : {}) }));
+  const close = r.close && r.closeFor === B.moveKey(r.move) ? { diff: Math.round(r.close.diff * 10) / 10, se: Math.round(r.close.se * 10) / 10, close: r.close.close } : null;
+  return { alts, close, flagged: ui.exclude.length, budget: budgetName(), sims: simsNow(), objective: app.objective || 'lead' };
+}
+function apply(m, bot = null) {
+  const s = app.game;
+  snapshot();
+  const vals = [...ui.dcm];
+  const coal = m.coal ? E.coalSteps(s, m).map((x) => (x.pick ? X.SHORT_LOC(x.pick.split('|')[0]) : 'market')).join(', ') : '';
+  const label = (vals.length ? ` (tiles ${vals.join(', ')})` : '') + (coal ? ` (coal from ${coal})` : '');
+  logMove(s, m, label);
+  const p = E.currentPlayer(s);
+  E.applyMove(s, m, { dcmTiles: vals, trust: false });
+  if (app.record) app.record.push({ p, move: m, dcm: vals, ...(bot ? { bot } : {}) });
+  if (s.gameOver) app.log.unshift('Game over');
+  ui = { ...freshUi() };
+  save(); render();
+}
+
+// ---- search (web worker with main-thread fallback) ----
+let worker = null, workerUrl = null;
+try {
+  const src = document.getElementById('core').textContent + '\nself.onmessage=(e)=>{const d=e.data;if(d.job){self.postMessage({out:B.playBatch(d.job)});return;}B.CONFIG.valueTurns=d.valueTurns||0;const r=B.searchAction(d.state,{budget:d.budget,objective:d.objective,seed:d.seed,exclude:d.exclude,onProgress:(f)=>self.postMessage({progress:f})});self.postMessage({result:r});};';
+  workerUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  worker = new Worker(workerUrl);
+} catch (e) { worker = null; }
+// Max shares its simulations between several workers, made for one search and stopped after it.
+function makePool() {
+  const size = Math.max(2, Math.min(8, navigator.hardwareConcurrency || 2)), workers = [], idle = [], queue = [];
+  const local = (job) => new Promise((r) => setTimeout(() => r(B.playBatch(job)), 0)); // no workers: run here, in small steps
+  const pump = () => {
+    while (idle.length && queue.length) { const w = idle.pop(); w.task = queue.shift(); w.postMessage({ job: w.task.job }); }
+    if (!workers.length) while (queue.length) { const t = queue.shift(); local(t.job).then(t.resolve); }
+  };
+  if (worker) for (let i = 0; i < size; i++) {
+    try {
+      const w = new Worker(workerUrl);
+      w.onmessage = (e) => { const t = w.task; w.task = null; idle.push(w); t.resolve(e.data.out); pump(); };
+      w.onerror = () => { workers.splice(workers.indexOf(w), 1); const k = idle.indexOf(w); if (k >= 0) idle.splice(k, 1); if (w.task) { queue.push(w.task); w.task = null; } pump(); };
+      workers.push(w); idle.push(w);
+    } catch (e) { break; }
+  }
+  return { run: (job) => new Promise((resolve) => { queue.push({ job, resolve }); pump(); }), close: () => workers.forEach((w) => w.terminate()) };
+}
+function think() {
+  ui.thinking = true; ui.progress = 0; ui.bot = null; render();
+  const payload = { state: app.game, budget: simsNow(), objective: app.objective || 'lead', seed: Math.floor(Math.random() * 1e9), exclude: ui.exclude, valueTurns: modelOn() ? MODEL_TURNS : 0 };
+  const t0 = Date.now();
+  const done = (r) => { ui.thinking = false; ui.bot = { ...r, closeFor: B.moveKey(r.move), secs: ((Date.now() - t0) / 1000).toFixed(0), model: payload.valueTurns }; render(); };
+  if (app.budget === 'Max') {
+    const pool = makePool();
+    B.searchWide(payload.state, { ...payload, onProgress: (f) => { ui.progress = f; paintProgress(); } }, pool.run).then(done).finally(pool.close);
+  } else if (worker) {
+    worker.onmessage = (e) => { if (e.data.progress !== undefined) { ui.progress = e.data.progress; paintProgress(); } else done(e.data.result); };
+    worker.onerror = () => { worker = null; think(); };
+    worker.postMessage(payload);
+  } else {
+    B.CONFIG.valueTurns = payload.valueTurns;
+    B.searchActionAsync(payload.state, { ...payload, onProgress: (f) => { ui.progress = f; paintProgress(); } }).then(done);
+  }
+}
+function paintProgress() { const b = document.querySelector('.bar i'); if (b) b.style.width = Math.round(ui.progress * 100) + '%'; }
+
+// ---- rendering pieces ----
+function picker(need, title, counts, hint = '') {
+  const left = { ...counts }; for (const c of ui.pick) left[c]--;
+  return `<h3>${esc(title)}</h3><p class="muted" style="margin:4px 0 0">${esc(hint)} ${ui.pick.length} of ${need} chosen. Tap a card to add it; tap a chosen card to remove it.</p>
+  <div class="chips">${ui.pick.map((c, i) => `<button class="chip" data-act="unpick" data-i="${i}">${esc(short(c))} ✕</button>`).join('') || '<span class="muted" style="align-self:center">None yet</span>'}</div>
+  <div class="grid">${Object.keys(counts).map((c) => `<button class="${c.startsWith('I:') ? 'ind' : ''}" data-act="pick" data-c="${esc(c)}" ${left[c] <= 0 || ui.pick.length >= need ? 'disabled' : ''}>${esc(short(c))}<span class="n">${left[c]} left</span></button>`).join('')}</div>`;
+}
+function strip(s) {
+  const p = E.currentPlayer(s);
+  const box = (i) => { const pl = s.players[i]; return `<div class="pl ${p === i && !s.gameOver ? 'active' : ''}" style="--seat:${SEAT_COLOURS[i]}"><b>${esc(NAMES[i])}</b><div class="nums"><span>£${pl.money}</span><span>Income ${lvl(pl)}</span><span>${pl.vp} VP</span><span>${pl.hand.length} cards</span>${s.gameOver ? '' : `<span title="Link tiles left (14 each; all return for the Rail Era)">${pl.linksLeft} link${pl.linksLeft === 1 ? '' : 's'} left</span>`}</div></div>`; };
+  return `<div class="strip">${s.players.map((_, i) => box(i)).join('')}</div>
+  <div class="mk"><span>Coal market ${s.coalMarket}/${E.M(s).coalMarket.length}</span><span>Iron market ${s.ironMarket}/${E.M(s).ironMarket.length}</span><span>Cotton market ${s.dcm.pos >= E.M(s).dcmX ? 'X (closed)' : '+' + E.M(s).dcmTrack[s.dcm.pos]}</span><span>Deck ${s.deck.length}</span><span>Turn order: ${s.turnOrder.map((i) => esc(NAMES[i])).join(' → ')}</span></div>`;
+}
+function dcmEntry(s, m) {
+  const k = dcmSalesCount(m); if (!k) return '';
+  const pile = [...s.dcm.pile]; for (const v of ui.dcm) pile.splice(pile.indexOf(v), 1);
+  const vals = [...new Set(pile)].sort((a, b) => a - b);
+  const finished = dcmDone(s, m, ui.dcm);
+  return `<div class="note"><b>Distant Cotton Market:</b> flip the top tile for each sale and enter it here.
+   <div class="chips">${ui.dcm.map((v, i) => `<span class="chip">Sale ${i + 1}: ${v}</span>`).join('')}${ui.dcm.length ? '<button class="chip" data-act="dcmclear">Clear</button>' : ''}</div>
+   ${finished ? '' : `<div class="btns">${vals.map((v) => `<button data-act="dcm" data-v="${v}">Tile ${v}</button>`).join('')}</div>`}</div>`;
+}
+function botPanel(s) {
+  if (ui.thinking) return `<div class="ticket bot"><h2>Bot is thinking…</h2><p class="muted">${modelOn() ? `Simulating ${MODEL_TURNS} turns ahead with different guesses at your hand and the deck, then asking the position model.` : 'Simulating games to the end with different guesses at your hand and the deck.'}</p><div class="bar"><i style="width:${Math.round(ui.progress * 100)}%"></i></div></div>`;
+  if (!ui.bot) {
+    return `<div class="ticket bot"><h2>Bot's turn</h2><p class="muted" style="margin:4px 0 0">${s.actionsLeft} action${s.actionsLeft > 1 ? 's' : ''} left this turn. The bot picks one action at a time.</p>
+    <div class="tabs">${Object.keys(BUDGETS).filter((b) => b !== 'Model' || hasModel()).map((b) => `<button class="${(b === 'Max' || b === 'Model' ? app.budget === b : app.budget !== 'Max' && app.budget !== 'Model' && simsNow() === BUDGETS[b]) ? 'on' : ''}" data-act="budget" data-b="${b}">${b}</button>`).join('')}</div>
+    ${app.budget === 'Max' ? `<p class="muted" style="margin:6px 0 0">Max: every move the bot allows, 10,000 simulations shared between this device's cores.</p>`
+      : app.budget === 'Model' && hasModel() ? `<p class="muted" style="margin:6px 0 0">${modelOn() ? `Model: 1,000 simulations, each ${MODEL_TURNS} turns ahead, then the position model judges the position. ${D.VARIANTS[gameVariant()].players === 2 ? 'About as strong as Deep in tests, and much faster.' : (D.VARIANTS[gameVariant()].players === 3 ? 'Beat Normal in tests (finished first in 66% of 3-player games); not yet tested against Deep.' : 'Beat Normal in tests (finished first in 56% of 4-player games, average place 1.8); not yet tested against Deep.')}` : `Model works with "${B.OBJECTIVES[modelObjective()]}" only; with this objective it plays 1,000 simulations to the end.`}</p>`
+      : `<input type="range" id="sims" min="0" max="${SIM_STEPS.length - 1}" step="1" value="${Math.max(0, SIM_STEPS.findIndex((v) => v >= simsNow()))}" style="width:100%;margin-top:10px" aria-label="Simulations per decision">
+    <p class="muted" id="simslabel" style="margin:2px 0 0">${simsLabel(simsNow())}. More is stronger and slower.</p>`}
+    <div class="tabs">${Object.entries(B.OBJECTIVES).map(([k, label]) => `<button class="${(app.objective || 'lead') === k ? 'on' : ''}" data-act="objective" data-o="${k}">${label}</button>`).join('')}</div>
+    <div class="btns"><button class="botb" data-act="think">Find bot's move</button></div></div>`;
+  }
+  const r = ui.bot, m = r.move, d = X.describeMove(s, m, NAMES);
+  const best = r.stats.find((x) => B.moveKey(x.move) === B.moveKey(m));
+  const alts = r.stats.filter((x) => B.moveKey(x.move) !== B.moveKey(m)).slice(0, 4);
+  const sign = (v) => (v >= 0 ? '+' : '') + v.toFixed(1);
+  const poor = ui.reportKind === 'Bot move poor';
+  const report = ui.report !== null ? `<div class="note"><b>${poor ? 'Why is this a poor move?' : 'Why is this move illegal?'}</b> This is saved to the feedback log for Claude.<textarea id="reason" placeholder="${poor ? 'e.g. Should take the full £30 loan here' : "e.g. Bolton isn't in the bot's network because…"}">${esc(ui.report)}</textarea>
+    <div class="btns"><button class="botb" data-act="illegal-save">Save and find another move</button><button data-act="illegal-cancel">Cancel</button></div></div>` : '';
+  return `<div class="ticket bot"><h2>${esc(d.title)}</h2><ul class="lines">${d.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+   <div class="meta">${best && best.vp ? `Predicted final score: bot ${best.vp[0].toFixed(0)}, you ${best.vp[1].toFixed(0)} · ` : ''}${best && best.n ? (app.objective === 'match' ? `Average gap ${(-best.mean).toFixed(1)} VP over ${best.n} simulated games · ` : `${app.objective === 'place' ? `Finish-high score ${sign(best.mean)} (up to ±${10 * (s.players.length - 1)}; 0 = level with the others)` : `Expected final margin ${sign(best.mean)} VP`} over ${best.n} ${r.model ? `simulations (${r.model} turns, then the model)` : 'simulated games'} · `) : ''}${r.secs}s</div>
+   ${r.close && r.close.close && r.closeFor === B.moveKey(m) ? `<div class="note"><b>Close call.</b> ${esc(X.describeMove(s, r.close.runnerUp, NAMES).title)} did about as well (${sign(-r.close.diff)} VP relative, ±${(1.96 * r.close.se).toFixed(1)}, ${r.close.n} paired games). Either is reasonable; a deeper search may decide.</div>` : ''}
+   ${dcmEntry(s, m)}
+   <div class="btns"><button class="botb" data-act="botplay" ${dcmDone(s, m, ui.dcm) ? '' : 'disabled'}>Done — bot played this</button><button data-act="illegal">That's illegal</button><button data-act="poor">Poor move</button></div>
+   ${report}
+   ${alts.length ? `<details><summary>Other moves it considered</summary><div>${alts.map((a, i) => `<div class="opt"><b>${esc(X.describeMove(s, a.move, NAMES).title)}</b><small>${a.n ? `${app.objective === 'match' ? `gap ${(-a.mean).toFixed(1)}` : sign(a.mean)} VP over ${a.n} games` : 'not simulated'}</small><div class="btns" style="margin-top:6px"><button data-act="usealt" data-i="${i}">Use this instead</button></div></div>`).join('')}</div></details>` : ''}
+  </div>`;
+}
+function youMoves(s) {
+  if (!ui.cards.length || (ui.double && ui.cards.length < 2)) return [];
+  const s2 = E.clone(s);
+  const pl = s2.players[E.currentPlayer(s)];
+  pl.hand = [...ui.cards, ...pl.hand.slice(ui.cards.length)];
+  const ms = E.legalMoves(s2, { discard: () => ui.cards[0], doublePair: ui.double ? () => [...ui.cards] : undefined, allDoubles: true });
+  return ms.filter((m) => (ui.double ? m.double : !m.double && m.cards[0] === ui.cards[0]));
+}
+function youPanel(s) {
+  const counts = unseenCounts(s);
+  const hp = E.currentPlayer(s);
+  const canDouble = s.actionsLeft === 2 && s.players[hp].hand.length >= 2;
+  const who = NAMES[hp] === 'You' ? 'Your' : `${esc(NAMES[hp])}'s`;
+  let h = `<div class="ticket you" style="--seat:${SEAT_COLOURS[hp]}"><h2>${who} turn</h2><p class="muted" style="margin:4px 0 0">${s.actionsLeft} action${s.actionsLeft > 1 ? 's' : ''} left. Enter each action as you play it.</p>
+   <h3 style="margin-top:12px">1. Card${ui.double ? 's (2)' : ''} discarded</h3>
+   <div class="grid">${Object.keys(counts).map((c) => `<button class="${c.startsWith('I:') ? 'ind' : ''} ${ui.cards.includes(c) ? 'on' : ''}" data-act="ycard" data-c="${esc(c)}" ${counts[c] <= 0 && !ui.cards.includes(c) ? 'disabled' : ''}>${esc(short(c))}<span class="n">${counts[c]} unseen</span></button>`).join('')}</div>
+   ${canDouble ? `<label class="tog"><input type="checkbox" data-act="double" ${ui.double ? 'checked' : ''}> Double action: discard 2 cards to build anywhere</label>` : ''}`;
+  if (ui.cards.length && !(ui.double && ui.cards.length < 2)) {
+    const types = ui.double ? ['build'] : ['build', 'network', 'develop', 'sell', 'loan', 'pass'];
+    if (!types.includes(ui.type)) ui.type = 'build';
+    const all = youMoves(s);
+    h += `<h3 style="margin-top:12px">2. Action</h3><div class="tabs">${types.map((t) => `<button class="${ui.type === t ? 'on' : ''}" data-act="ytype" data-t="${t}">${t[0].toUpperCase() + t.slice(1)} (${all.filter((m) => m.type === t).length})</button>`).join('')}</div>`;
+    const list = all.filter((m) => m.type === ui.type);
+    if (!list.length) h += `<p class="muted">No legal ${ui.type} moves with this card.</p>`;
+    else if (ui.type === 'sell' && !ui.fullList) {
+      h += sellPicker(s, list);
+      const m = ui.sel !== null ? list[ui.sel] : null;
+      if (m) h += dcmEntry(s, m) + `<div class="btns"><button class="youb" data-act="yplay" ${dcmDone(s, m, ui.dcm) ? '' : 'disabled'}>Confirm my move</button></div>`;
+    } else if ((ui.type === 'network' || ui.type === 'develop') && !ui.fullList && list.length > 1) {
+      h += stepPicker(s, list);
+      const m = ui.sel !== null ? list[ui.sel] : null;
+      if (m) h += coalEntry(s, m) + `<div class="btns"><button class="youb" data-act="yplay">Confirm my move</button></div>`;
+    } else {
+      h += `<div class="opts">`;
+      let lastLoc = null;
+      list.forEach((m, i) => {
+        const d = X.describeMove(s, m, NAMES);
+        if (m.type === 'build' && m.loc !== lastLoc) { h += `<div class="grp">${esc(X.SHORT_LOC(m.loc))}</div>`; lastLoc = m.loc; }
+        const detail = d.lines.filter((l) => /^Cost|coal|iron|Overbuilds|→/.test(l)).join(' · ');
+        h += `<button class="opt ${ui.sel === i ? 'on' : ''}" data-act="ysel" data-i="${i}"><b>${esc(d.title)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</button>`;
+      });
+      h += `</div>`;
+      const m = ui.sel !== null ? list[ui.sel] : null;
+      if (m) h += coalEntry(s, m) + dcmEntry(s, m) + `<div class="btns"><button class="youb" data-act="yplay" ${dcmDone(s, m, ui.dcm) ? '' : 'disabled'}>Confirm my move</button></div>`;
+    }
+  }
+  h += ui.report !== null ? `<div class="note"><b>Describe the move you made</b> (saved to the feedback log for Claude):<textarea id="reason" placeholder="e.g. I built a Port II in Fleetwood with the Fleetwood card but it wasn't offered">${esc(ui.report)}</textarea><div class="btns"><button class="youb" data-act="missing-save">Save</button><button data-act="illegal-cancel">Cancel</button></div></div>`
+    : `<div class="btns"><button data-act="missing">My move isn't listed</button></div>`;
+  return h + `</div>`;
+}
+// Coal source, only when two or more connected mines are equally close (the rules let the player choose between them).
+// ui.coal: one 'loc|slot' per cube (absent = the default), reset when another move is selected. Each cube's options
+// depend on the cubes before it, so a new choice clears the later ones.
+function coalSteps(s, m) {
+  const key = JSON.stringify(m);
+  if (ui.coalFor !== key) { ui.coalFor = key; ui.coal = []; }
+  return E.coalSteps(s, { ...m, coal: ui.coal });
+}
+function withCoal(s, m) {
+  const steps = coalSteps(s, m);
+  return steps.some((x) => x.options.length > 1) ? { ...m, coal: steps.map((x) => (x.options.length > 1 ? x.pick : null)) } : m;
+}
+function coalEntry(s, m) {
+  const steps = coalSteps(s, m);
+  if (!steps.some((x) => x.options.length > 1)) return '';
+  const label = (k) => (m.type === 'network' ? `Coal for ${E.M(s).links[m.links[k]].slice(0, 2).map(X.SHORT_LOC).join('–')}` : `Coal cube ${k + 1}`);
+  let h = `<h3 style="margin-top:12px">3. Coal from</h3><p class="muted" style="margin:2px 0 6px">Equally close mines: pick the one you took from.</p>`;
+  steps.forEach((x, k) => {
+    if (x.options.length < 2) { h += `<p class="muted" style="margin:4px 0">${esc(label(k))}: ${x.pick ? esc(X.SHORT_LOC(x.pick.split('|')[0])) : 'the coal market'}</p>`; return; }
+    h += `<p style="margin:6px 0 2px"><b>${esc(label(k))}</b></p><div class="grid g2">${x.options.map((o) => `<button class="${o.key === x.pick ? 'on' : ''}" data-act="coalpick" data-k="${k}" data-v="${esc(o.key)}">${esc(X.SHORT_LOC(o.loc))}<span class="n">${esc(X.poss(NAMES[o.owner]))} mine · ${o.cubes} left</span></button>`).join('')}</div>`;
+  });
+  return h;
+}
+// Step-by-step choice for links (place, then link, then an optional second) and develop (industry, then an optional
+// second). ui.wiz = { a: place, x: first link or industry, two: 'y' | 'n', b: place, y: second link or industry }.
+function wizKey(m) { return m.type === 'network' ? m.links : m.inds; }
+// A pair is listed in both orders only when the order changes where the coal comes from: prefer the order entered.
+function wizMatch(list, x, y) {
+  if (y === undefined) return list.find((m) => { const k = wizKey(m); return k.length === 1 && k[0] === x; });
+  const pair = (a, b) => list.find((m) => { const k = wizKey(m); return k.length === 2 && k[0] === a && k[1] === b; });
+  return pair(x, y) || pair(y, x);
+}
+function wizResolve(s) {
+  const list = youMoves(s).filter((m) => m.type === ui.type), w = ui.wiz;
+  let m = null;
+  if (w.x !== undefined && w.two === 'n') m = wizMatch(list, w.x);
+  if (w.x !== undefined && w.two === 'y' && w.y !== undefined) m = wizMatch(list, w.x, w.y);
+  ui.sel = m ? list.indexOf(m) : null;
+}
+function stepPicker(s, list) {
+  const w = ui.wiz, net = ui.type === 'network', p = E.currentPlayer(s), pl = s.players[p], L = E.M(s).links;
+  const btn = (k, v, label, on) => `<button class="${on ? 'on' : ''}" data-act="wiz" data-k="${k}" data-v="${esc(String(v))}">${esc(label)}</button>`;
+  const ends = (ids) => [...new Set(ids.flatMap((i) => L[i].slice(0, 2)))].sort();
+  const linkOpts = (ids, loc) => ids.filter((i) => L[i][0] === loc || L[i][1] === loc);
+  const lvl2 = (ind, first) => { // level of the tile developed second, after `first` was taken
+    const counts = { ...pl.mat[ind] }; if (first === ind) counts[E.lowestLevel(pl, ind)]--;
+    for (let l = D.MIN_LEVEL[ind]; l <= D.MAX_LEVEL[ind]; l++) if (counts[l] > 0) return l; return null;
+  };
+  const indLabel = (ind, first) => { const l = first === undefined ? E.lowestLevel(pl, ind) : lvl2(ind, first); return `${short('I:' + ind)} — level ${X.ROMAN[l]} tile`; };
+  const firsts = [...new Set(list.flatMap(wizKey))];
+  let h = `<p class="muted" style="margin:8px 0 4px">${net ? 'Pick a place at one end of the link, then the link.' : 'Pick the industry whose lowest tile you take off your mat.'} <button class="linkbtn" data-act="wizfull">Show the full list instead</button></p>`;
+  // First choice
+  if (net) {
+    h += `<div class="grp">Place</div><div class="grid">${ends(firsts).map((loc) => btn('a', loc, X.SHORT_LOC(loc), w.a === loc)).join('')}</div>`;
+    if (w.a !== undefined) h += `<div class="grp">Link from ${esc(X.SHORT_LOC(w.a))}</div><div class="grid g2">${linkOpts(firsts, w.a).map((i) => btn('x', i, X.linkName(i, s), w.x === i)).join('')}</div>`;
+  } else h += `<div class="grp">First tile</div><div class="grid g2">${firsts.map((ind) => btn('x', ind, indLabel(ind), w.x === ind)).join('')}</div>`;
+  if (w.x === undefined) return h;
+  // Second?
+  const single = wizMatch(list, w.x), seconds = [...new Set(list.filter((m) => wizKey(m).length === 2 && wizKey(m).includes(w.x)).map((m) => { const k = wizKey(m); return k[0] === w.x ? k[1] : k[0]; }))];
+  if (!seconds.length) { if (w.two !== 'n') { w.two = 'n'; wizResolve(s); } }
+  else if (!single) { if (w.two !== 'y') { w.two = 'y'; } }
+  if (seconds.length && single) h += `<div class="grp">${net ? 'Build a second link (same action)?' : 'Develop a second tile (same action)?'}</div><div class="grid g2">${btn('two', 'n', 'No, just one', w.two === 'n')}${btn('two', 'y', net ? 'Yes, a second link' : 'Yes, a second tile', w.two === 'y')}</div>`;
+  if (w.two === 'y') {
+    if (net) {
+      h += `<div class="grp">Second link: place</div><div class="grid">${ends(seconds).map((loc) => btn('b', loc, X.SHORT_LOC(loc), w.b === loc)).join('')}</div>`;
+      if (w.b !== undefined) h += `<div class="grp">Second link from ${esc(X.SHORT_LOC(w.b))}</div><div class="grid g2">${linkOpts(seconds, w.b).map((i) => btn('y', i, X.linkName(i, s), w.y === i)).join('')}</div>`;
+    } else h += `<div class="grp">Second tile</div><div class="grid g2">${seconds.map((ind) => btn('y', ind, indLabel(ind, w.x), w.y === ind)).join('')}</div>`;
+  }
+  if (ui.sel !== null) {
+    const d = X.describeMove(s, list[ui.sel], NAMES);
+    const detail = d.lines.filter((l) => /^Cost|coal|iron|→/.test(l)).join(' · ');
+    h += `<div class="grp">Your move</div><div class="opt on"><b>${esc(d.title)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</div>`;
+  }
+  return h;
+}
+// The board drawn from the game state (board.js), with the move under consideration outlined in yellow.
+// Sell: every unflipped mill with where it can sell. A port picked for one mill is not offered to the others.
+// ui.sellPick: mill index -> 'dcm' | 'loc|slot' (absent = not sold). The sale is built in the engine's order
+// (ports first, then the distant market, each in board order) and matched against the legal list.
+function sellResolve(s) {
+  const list = youMoves(s).filter((m) => m.type === 'sell'), { mills } = E.sellChoices(s, E.currentPlayer(s));
+  const port = [], dcm = [];
+  mills.forEach((ml, i) => { const v = ui.sellPick[i]; if (!v) return; const mill = [ml.loc, ml.slot];
+    if (v === 'dcm') dcm.push({ mill, dcm: true }); else { const [l, k] = v.split('|'); port.push({ mill, port: [l, +k] }); } });
+  const key = JSON.stringify([...port, ...dcm]);
+  const i = port.length + dcm.length ? list.findIndex((m) => JSON.stringify(m.sales) === key) : -1;
+  ui.sel = i >= 0 ? i : null;
+}
+function sellPicker(s, list) {
+  const p = E.currentPlayer(s), { mills, choices } = E.sellChoices(s, p);
+  const used = new Set(Object.values(ui.sellPick).filter((v) => v !== 'dcm'));
+  const tileName = (loc, slot) => { const t = s.board[loc][slot], w = X.poss(NAMES[t.owner]); return `${w[0].toUpperCase() + w.slice(1)} ${short('I:' + t.ind)} ${X.ROMAN[t.level]} in ${X.SHORT_LOC(loc)}`; };
+  let h = `<p class="muted" style="margin:8px 0 4px">For each mill, pick where it sells. A port used by one mill isn't offered to the others. <button class="linkbtn" data-act="wizfull">Show the full list instead</button></p>`;
+  mills.forEach((ml, i) => {
+    const cur = ui.sellPick[i];
+    const opts = choices[i].filter((o) => o.dcm || !used.has(o.port.join('|')) || cur === o.port.join('|'));
+    const b = (v, label) => `<button class="${(cur || '') === v ? 'on' : ''}" data-act="sellpick" data-i="${i}" data-v="${esc(v)}">${esc(label)}</button>`;
+    h += `<div class="grp">${esc(tileName(ml.loc, ml.slot))}</div><div class="grid g2">${b('', 'Not sold')}${opts.map((o) => (o.dcm ? b('dcm', 'Distant Cotton Market') : b(o.port.join('|'), tileName(o.port[0], o.port[1])))).join('')}</div>`;
+  });
+  const n = Object.keys(ui.sellPick).length;
+  if (n && ui.sel === null) h += `<p class="muted">This combination isn't a legal sale. Use “My move isn't listed” if you think it is.</p>`;
+  if (ui.sel !== null) {
+    const d = X.describeMove(s, list[ui.sel], NAMES);
+    h += `<div class="grp">Your move</div><div class="opt on"><b>${esc(d.title)}</b><small>${esc(d.lines.join(' · '))}</small></div>`;
+  }
+  if (Object.values(ui.sellPick).filter((v) => v === 'dcm').length > 1) h += `<p class="muted">Distant Cotton Market sales are drawn in board order (as listed above); if the market closes, the later mills stay unsold.</p>`;
+  return h;
+}
+function boardView(s) {
+  let hl = null;
+  if (E.currentPlayer(s) === BOT && ui.bot && ui.bot.move) hl = ui.bot.move;
+  else if (ui.sel !== null) { const list = youMoves(s).filter((m) => m.type === ui.type); hl = list[ui.sel] || null; }
+  const open = app.boardOpen ? 'open' : '';
+  return `<details ${open} data-board="1"><summary>Board</summary><div class="boardbox">${G.boardSVG(s, E.M(s), { highlight: hl })}
+   <p class="muted" style="margin:6px 0 0">Filled tiles are flipped. Small squares are coal (black) and iron (orange) cubes. Grey dashed links can't be built this era.${hl ? ' The move being considered is outlined in yellow.' : ''} Link numbers are the engine's.</p></div></details>`;
+}
+function boardCheck(s) {
+  const tile = (t) => `<span class="tile p${t.owner} ${t.flipped ? 'f' : ''}">${esc(NAMES[t.owner])} ${short('I:' + t.ind)} ${X.ROMAN[t.level]}${t.flipped ? ' ✓flipped' : ''}${t.cubes ? ` · ${t.cubes} ${t.ind}` : ''}</span>`;
+  const locs = Object.keys(E.M(s).locations).map((l) => { const ts = s.board[l].filter(Boolean); return `<tr><td>${esc(X.SHORT_LOC(l))}</td><td>${ts.length ? ts.map(tile).join('') : '<span class="muted">empty</span>'}</td></tr>`; }).join('');
+  const links = s.links.map((k, i) => (k ? `<span class="tile p${k.owner}">${esc(NAMES[k.owner])} ${k.kind} ${esc(X.linkName(i, s))}</span>` : '')).join('') || '<span class="muted">none</span>';
+  const mat = (pl) => D.INDUSTRIES.map((ind) => { const l = E.lowestLevel(pl, ind); const left = Object.values(pl.mat[ind]).reduce((a, b) => a + b, 0); return `${short('I:' + ind)}: ${l === null ? 'none left' : `next ${X.ROMAN[l]} (${left} tiles)`}`; }).join('<br>');
+  const row = (k, f) => `<tr><td>${k}</td>${s.players.map((pl) => `<td class="r">${f(pl)}</td>`).join('')}</tr>`;
+  return `<details><summary>Board check</summary><div>
+   <p class="muted" style="margin-top:0">Compare this with the table. If something differs, undo back to the mistake.</p>
+   <table><tr><th></th>${NAMES.map((n) => `<th class="r">${esc(n)}</th>`).join('')}</tr>
+   ${row('Money', (p) => '£' + p.money)}${row('Income level (track space)', (p) => `${lvl(p)} (${p.incomeSpace})`)}${row('VP', (p) => p.vp)}${row('Spent this round', (p) => '£' + p.spent)}${row('Link tiles left', (p) => p.linksLeft)}</table>
+   <h3 style="margin-top:12px">Bot's hand</h3><p>${s.players[BOT].hand.map((c) => esc(c === 'U' ? '?' : short(c))).join(', ') || 'empty'}</p>
+   <h3>Player mats</h3><div class="scroll"><table><tr>${NAMES.map((n) => `<th>${esc(n)}</th>`).join('')}</tr><tr>${s.players.map((pl) => `<td>${mat(pl)}</td>`).join('')}</tr></table></div>
+   <h3 style="margin-top:12px">Industries</h3><table>${locs}</table>
+   <h3 style="margin-top:12px">Links</h3><p>${links}</p>
+   <p>Cotton market marker on space ${s.dcm.pos + 1} of 9 · tiles still face down: ${[...s.dcm.pile].sort((a, b) => a - b).join(', ') || 'none'}</p>
+  </div></details>`;
+}
+function tools() {
+  const fb = app.feedback.length;
+  return `<details><summary>Feedback for Claude (${fb})</summary><div>
+   <p class="muted" style="margin-top:0">Every move you flag is saved here with the game state. Copy it into the chat and I'll fix the rule and add a test.</p>
+   ${app.feedback.map((f) => `<div class="opt"><b>${esc(f.kind)}</b><small>${esc(f.when)} — ${esc(f.text)}</small></div>`).join('')}
+   <div class="btns"><button data-act="copyfb" ${fb ? '' : 'disabled'}>Copy feedback</button><button data-act="clearfb" ${fb ? '' : 'disabled'}>Clear</button></div>
+   ${ui.io === 'fb' ? `<textarea readonly id="iobox">${esc(JSON.stringify(app.feedback))}</textarea>` : ''}</div></details>
+  <details><summary>Game tools</summary><div>
+   <div class="btns" style="margin-top:0"><button data-act="undo" ${app.history.length ? '' : 'disabled'}>Undo last step</button><button data-act="export">Export state</button><button data-act="import">Import state</button><button data-act="new">New game</button></div>
+   ${ui.confirmNew ? `<div class="note">Start a new game? The current game is lost (feedback is kept).<div class="btns"><button class="pri" data-act="new-yes">Yes, new game</button><button data-act="new-no">Cancel</button></div></div>` : ''}
+   ${ui.io === 'export' ? `<textarea readonly id="iobox">${esc(JSON.stringify(exportObj()))}</textarea>` : ''}
+   ${ui.io === 'import' ? `<textarea id="iobox" placeholder="Paste exported state here"></textarea><div class="btns"><button class="pri" data-act="import-go">Load</button></div>` : ''}
+  </div></details>`;
+}
+function logBox() {
+  return `<details ${app.log.length ? '' : ''}><summary>Move log (${app.log.length})</summary><div><ol class="log" reversed>${app.log.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></div></details>`;
+}
+
+function exportObj() { return { names: NAMES, game: app.game, log: app.log, initial: app.initial, record: app.record }; }
+let reviewCache = { key: '', val: null };
+function reviewData() {
+  const s = app.game; if (!s) return null;
+  const key = (app.record || []).length + '|' + app.log.length;
+  if (reviewCache.key === key) return reviewCache.val;
+  let val = null;
+  try {
+    if (app.initial && app.record && app.record.length) val = { rv: R.replayRecord(app.initial, app.record, NAMES), legacy: false };
+    else if (s.gameOver) { const lg = R.fromLegacyExport({ game: s, log: app.log }, NAMES); val = { rv: R.replayRecord(lg.initial, lg.record, NAMES), legacy: true, verified: lg.verified }; }
+  } catch (err) { val = { error: String(err.message || err) }; }
+  reviewCache = { key, val };
+  return val;
+}
+function incomeChart(rounds) {
+  if (rounds.length < 2) return '';
+  const W = 340, H = 150, x0 = 30, y0 = 10, w = W - x0 - 10, h = H - y0 - 24;
+  const lo = Math.min(-2, ...rounds.flatMap((r) => r.income)), hi = Math.max(5, ...rounds.flatMap((r) => r.income));
+  const X_ = (i) => x0 + (i / (rounds.length - 1)) * w, Y_ = (v) => y0 + (1 - (v - lo) / (hi - lo)) * h;
+  const line = (p, col) => `<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${rounds.map((r, i) => `${X_(i).toFixed(1)},${Y_(r.income[p]).toFixed(1)}`).join(' ')}"/>`;
+  const split = rounds.findIndex((r) => r.era === 'rail');
+  const ticks = [lo, 0, hi].filter((v, i, a) => a.indexOf(v) === i);
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:560px;display:block" role="img" aria-label="Income level by round">
+    ${ticks.map((v) => `<line x1="${x0}" x2="${W - 10}" y1="${Y_(v)}" y2="${Y_(v)}" stroke="var(--line)"/><text x="${x0 - 4}" y="${Y_(v) + 4}" text-anchor="end" font-size="11" fill="var(--mut)">${v}</text>`).join('')}
+    ${split > 0 ? `<line x1="${X_(split - 0.5)}" x2="${X_(split - 0.5)}" y1="${y0}" y2="${y0 + h}" stroke="var(--mut)" stroke-dasharray="3 3"/><text x="${X_(split - 0.5) + 4}" y="${y0 + 10}" font-size="11" fill="var(--mut)">Rail</text>` : ''}
+    ${rounds[0].income.map((_, i) => line(i, SEAT_COLOURS[i])).reverse().join('')}
+    <text x="${x0}" y="${H - 6}" font-size="11" fill="var(--mut)">Canal 1</text><text x="${W - 10}" y="${H - 6}" text-anchor="end" font-size="11" fill="var(--mut)">${rounds.at(-1).era === 'rail' ? 'Rail' : 'Canal'} ${rounds.at(-1).round}</text></svg>`;
+}
+function reviewPanel(open) {
+  const d = reviewData();
+  if (!d) return '';
+  if (d.error) return `<details ${open ? 'open' : ''}><summary>Game review</summary><div><p class="muted">Couldn't rebuild this game for review: ${esc(d.error)}</p></div></details>`;
+  const sm = R.summarize(d.rv, NAMES);
+  const row = (label, k) => `<tr><td>${label}</td>${sm.table.map((t) => `<td class="r">${t[k]}</td>`).join('')}</tr>`;
+  const botSteps = d.rv.steps.filter((x) => x.bot);
+  return `<details ${open ? 'open' : ''}><summary>${app.game.gameOver ? 'Game review' : 'Game review so far'}</summary><div>
+   ${d.legacy ? `<p class="muted" style="margin-top:0">Rebuilt from the move log${d.verified ? ' and checked against the final board' : ' (could not be checked against the final board)'}.</p>` : ''}
+   <div class="scroll"><table><tr><th></th>${NAMES.map((n) => `<th class="r">${esc(n)}</th>`).join('')}</tr>
+   ${row('Canal links', 'canalLinks')}${row('Canal tiles', 'canalTiles')}${row('Rail links', 'railLinks')}${row('Rail tiles', 'railTiles')}${row('Money (£10 = 1 VP)', 'money')}${sm.table.some((t) => t.shortfall) ? row('Lost to shortfall', 'shortfall') : ''}
+   <tr><th>Total</th>${sm.table.map((t) => `<th class="r">${t.total}</th>`).join('')}</tr></table></div>
+   <h3 style="margin-top:14px">What stands out</h3><ul class="lines">${sm.insights.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
+   <h3 style="margin-top:14px">Income level by round</h3><p class="muted" style="margin:2px 0 0">${NAMES.map((n, i) => `<span style="color:${SEAT_COLOURS[i]}">■</span> ${esc(n)}`).join(' ')}</p>${incomeChart(d.rv.rounds)}
+   ${botSteps.length ? `<h3 style="margin-top:14px">Bot's decisions</h3><p class="muted" style="margin:2px 0 6px">What it chose, and the options it compared, with the expected final VP margin from its simulations.</p>
+   ${botSteps.map((x) => `<div class="opt"><b>${x.era === 'canal' ? 'Canal' : 'Rail'} ${x.round}: ${esc(x.title)}</b>${x.bot.flagged ? '<small>chosen after a flagged move</small>' : ''}<small>${x.bot.alts.map((a) => `${a.chosen ? '✓ ' : ''}${esc(a.title)} ${a.mean >= 0 ? '+' : ''}${a.mean} (${a.n} games)`).join(' · ')}</small></div>`).join('')}` : ''}
+   <div class="btns"><button data-act="copyreview">Copy review for Claude</button></div>
+   ${ui.io === 'review' ? `<textarea readonly id="iobox">${esc(R.reportText(d.rv, NAMES) + '\n\nEXPORT\n' + JSON.stringify(exportObj()))}</textarea>` : ''}
+  </div></details>`;
+}
+
+function render() {
+  syncNames();
+  const el = document.getElementById('app');
+  const s = app.game;
+  const hdr = document.getElementById('hdr');
+  if (!s) {
+    hdr.textContent = 'New game';
+    el.innerHTML = `<div class="ticket"><h2>Set up a game</h2>
+     <h3 style="margin-top:12px">Which game?</h3><div class="tabs">${SETUPS.map((v) => `<button class="${(app.setupVariant || 'alt-2p') === v ? 'on' : ''}" data-act="variant" data-v="${v}">${esc(D.VARIANTS[v].label)}</button>`).join('')}</div>
+     <p class="muted" style="margin:4px 0 0">${esc(SETUP_NOTES[app.setupVariant || 'alt-2p'])} Deal the cards and draw the turn order, then tell me who goes first and what the bot was dealt.</p>
+     ${NAMES.length > 2 ? `<h3 style="margin-top:12px">Players</h3>${NAMES.slice(1).map((n, i) => `<label class="tog" style="margin-top:6px">Seat ${i + 2}<input type="text" data-name="${i + 1}" value="${esc(n)}" style="flex:1;min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)"></label>`).join('')}` : ''}
+     <h3 style="margin-top:12px">${NAMES.length > 2 ? 'Turn order for round 1: tap the players in order' : 'Who goes first?'}</h3>
+     <div class="chips">${ui.order.map((p, i) => `<span class="chip" style="color:${SEAT_COLOURS[p]}">${i + 1}. ${esc(NAMES[p])}</span>`).join('')}${ui.order.length ? '<button class="chip" data-act="order-clear">Reset</button>' : ''}</div>
+     <div class="tabs">${NAMES.map((n, p) => ui.order.includes(p) ? '' : `<button data-act="order" data-p="${p}">${esc(n)}</button>`).join('')}</div>
+     <div style="margin-top:12px">${picker(8, "Bot's starting hand", unseenCounts(null))}</div>
+     <div class="btns"><button class="pri" data-act="start" ${ui.pick.length === 8 && ui.order.length === NAMES.length ? '' : 'disabled'}>Start game</button></div></div>${tools()}`;
+    return;
+  }
+  hdr.textContent = s.gameOver ? 'Game over' : `${s.era === 'canal' ? 'Canal' : 'Rail'} Era · round ${s.round} of ${E.roundsInEra(s)}`;
+  let main;
+  const unknown = s.players[BOT].hand.filter((c) => c === 'U').length;
+  if (s.gameOver) {
+    const ranked = s.players.map((pl, i) => ({ i, vp: pl.vp })).sort((a, b) => b.vp - a.vp);
+    const tie = ranked.length > 1 && ranked[0].vp === ranked[1].vp;
+    const w = tie ? 'Tie on VP (check income, then money)' : NAMES[ranked[0].i] === 'You' ? 'You win' : `${esc(NAMES[ranked[0].i])} wins`;
+    main = `<div class="ticket"><h2>${w}</h2><p class="big">${ranked.map((r) => r.vp).join(' – ')}</p><p class="muted">${ranked.map((r) => esc(NAMES[r.i])).join(' – ')}, after links, industries and £10 = 1 VP.</p></div>`;
+  } else if (unknown) {
+    main = `<div class="ticket bot">${picker(unknown, `Bot's new card${unknown > 1 ? 's' : ''}`, unseenCounts(s), `Deal the bot ${unknown} card${unknown > 1 ? 's' : ''} face down and enter ${unknown > 1 ? 'them' : 'it'} here.`)}
+      <div class="btns"><button class="botb" data-act="setdraw" ${ui.pick.length === unknown ? '' : 'disabled'}>Save cards</button></div></div>`;
+  } else main = E.currentPlayer(s) === BOT ? botPanel(s) : youPanel(s);
+  const review = s.gameOver || ui.reviewOpen ? reviewPanel(true) : `<div class="btns"><button data-act="review">Show game review so far</button></div>`;
+  el.innerHTML = strip(s) + main + boardView(s) + review + logBox() + boardCheck(s) + tools();
+}
+
+// ---- events ----
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'reason') ui.report = e.target.value;
+  if (e.target.id === 'sims') { // label only while dragging; keep the choice on release
+    const n = SIM_STEPS[+e.target.value]; app.sims = n; app.budget = Object.keys(BUDGETS).find((k) => k !== 'Max' && BUDGETS[k] === n) || 'Custom';
+    const l = document.getElementById('simslabel'); if (l) l.textContent = simsLabel(n) + '. More is stronger and slower.';
+    document.querySelectorAll('[data-act=budget]').forEach((x) => x.classList.toggle('on', x.dataset.b !== 'Max' && BUDGETS[x.dataset.b] === n));
+    save();
+  }
+  if (e.target.dataset && e.target.dataset.name) {
+    const n = D.VARIANTS[app.setupVariant || 'alt-2p'].players;
+    app.setupNames = setupNames().slice(0, n);
+    app.setupNames[+e.target.dataset.name] = e.target.value;
+    save(); syncNames();
+    document.querySelectorAll('[data-act=order]').forEach((x) => { x.textContent = NAMES[+x.dataset.p]; });
+  }
+});
+document.addEventListener('toggle', (e) => { if (e.target.dataset && e.target.dataset.board) { app.boardOpen = e.target.open; save(); } }, true);
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act, s = app.game;
+  const keepOpen = () => [...document.querySelectorAll('details')].map((d) => d.open);
+  const opens = keepOpen();
+  switch (a) {
+    case 'pick': ui.pick.push(b.dataset.c); break;
+    case 'unpick': ui.pick.splice(+b.dataset.i, 1); break;
+    case 'order': {
+      ui.order.push(+b.dataset.p);
+      if (ui.order.length === NAMES.length - 1) ui.order.push(NAMES.findIndex((_, q) => !ui.order.includes(q)));
+      break;
+    }
+    case 'order-clear': ui.order = []; break;
+    case 'variant': app.setupVariant = b.dataset.v; ui.pick = []; ui.order = []; save(); break;
+    case 'start': {
+      const g = E.newGame({ seed: Math.floor(Math.random() * 1e9), turnOrder: [...ui.order], variant: app.setupVariant || 'alt-2p' });
+      g.names = setupNames();
+      g.live = true;
+      g.players[BOT].hand = [...ui.pick];
+      for (let q = 1; q < g.players.length; q++) g.players[q].hand = Array(8).fill('U');
+      g.deck = g.deck.map(() => 'U'); g.underTile = g.underTile.map(() => 'U');
+      app.game = g; app.history = []; app.log = ['Game started']; app.initial = E.clone(g); app.record = []; ui = freshUi(); save(); break;
+    }
+    case 'setdraw': {
+      snapshot();
+      const h = s.players[BOT].hand; let k = 0;
+      for (let i = 0; i < h.length; i++) if (h[i] === 'U') h[i] = ui.pick[k++];
+      app.log.unshift(`Bot drew ${ui.pick.map(short).join(', ')}`);
+      if (app.record) app.record.push({ p: BOT, draw: ui.pick.slice() });
+      ui = freshUi(); save(); break;
+    }
+    case 'budget': app.budget = b.dataset.b; if (b.dataset.b !== 'Max') app.sims = BUDGETS[b.dataset.b]; if (b.dataset.b === 'Model' && hasModel()) app.objective = modelObjective(); save(); break;
+    case 'objective': app.objective = b.dataset.o; save(); break;
+    case 'think': think(); return;
+    case 'dcm': ui.dcm.push(+b.dataset.v); break;
+    case 'dcmclear': ui.dcm = []; break;
+    case 'botplay': apply(ui.bot.move, botInfo()); return;
+    case 'usealt': {
+      const alts = ui.bot.stats.filter((x) => B.moveKey(x.move) !== B.moveKey(ui.bot.move));
+      ui.bot = { ...ui.bot, move: alts[+b.dataset.i].move }; ui.dcm = []; break;
+    }
+    case 'illegal': ui.report = ''; ui.reportKind = 'Bot move illegal'; break;
+    case 'poor': ui.report = ''; ui.reportKind = 'Bot move poor'; break;
+    case 'missing': ui.report = ''; break;
+    case 'illegal-cancel': ui.report = null; break;
+    case 'illegal-save': {
+      app.feedback.push({ kind: ui.reportKind || 'Bot move illegal', when: `${s.era} round ${s.round}`, text: ui.report || '(no reason given)', move: ui.bot.move, state: E.clone(s) });
+      ui.exclude.push(B.moveKey(ui.bot.move)); ui.report = null; save(); think(); return;
+    }
+    case 'missing-save': {
+      app.feedback.push({ kind: 'My move not offered', when: `${s.era} round ${s.round}`, text: ui.report || '(no details)', cards: ui.cards, state: E.clone(s) });
+      ui.report = null; save(); break;
+    }
+    case 'ycard': {
+      const c = b.dataset.c;
+      if (ui.double) { const i = ui.cards.indexOf(c); if (i >= 0) ui.cards.splice(i, 1); else if (ui.cards.length < 2) ui.cards.push(c); }
+      else ui.cards = [c];
+      ui.sel = null; ui.dcm = []; ui.wiz = {}; ui.sellPick = {}; break;
+    }
+    case 'double': ui.double = !ui.double; ui.cards = ui.cards.slice(0, ui.double ? 2 : 1); ui.sel = null; ui.type = 'build'; break;
+    case 'ytype': ui.type = b.dataset.t; ui.sel = null; ui.dcm = []; ui.wiz = {}; ui.sellPick = {}; ui.fullList = false; break;
+    case 'wiz': {
+      const k = b.dataset.k, raw = b.dataset.v, v = ui.type === 'network' && (k === 'x' || k === 'y') ? +raw : raw;
+      const order = ['a', 'x', 'two', 'b', 'y'], w = ui.wiz;
+      for (const later of order.slice(order.indexOf(k) + 1)) delete w[later];   // a new early choice clears the later ones
+      w[k] = v; ui.dcm = []; wizResolve(s); break;
+    }
+    case 'wizfull': ui.fullList = true; ui.sel = null; break;
+    case 'sellpick': { const i = +b.dataset.i, v = b.dataset.v; if (v) ui.sellPick[i] = v; else delete ui.sellPick[i]; ui.dcm = []; sellResolve(s); break; }
+    case 'ysel': ui.sel = +b.dataset.i; ui.dcm = []; break;
+    case 'coalpick': { const k = +b.dataset.k; ui.coal.length = k; ui.coal[k] = b.dataset.v; break; }
+    case 'yplay': { const list = youMoves(s).filter((m) => m.type === ui.type); apply(withCoal(s, list[ui.sel])); return; }
+    case 'undo': undo(); return;
+    case 'copyfb': case 'export': {
+      ui.io = a === 'copyfb' ? 'fb' : 'export';
+      const text = a === 'copyfb' ? JSON.stringify(app.feedback) : JSON.stringify(exportObj());
+      try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (err) { /* textarea shown instead */ }
+      break;
+    }
+    case 'clearfb': app.feedback = []; save(); break;
+    case 'import': ui.io = 'import'; break;
+    case 'import-go': {
+      try { const o = JSON.parse(document.getElementById('iobox').value); if (!o.game || !o.game.players) throw new Error(); snapshot(); app.game = o.game; app.log = o.log || []; app.initial = o.initial || null; app.record = o.record || []; ui = freshUi(); save(); } catch (err) { ui.io = 'import'; }
+      break;
+    }
+    case 'new': ui.confirmNew = true; break;
+    case 'new-no': ui.confirmNew = false; break;
+    case 'new-yes': app.game = null; app.history = []; app.log = []; app.initial = null; app.record = []; ui = freshUi(); save(); break;
+    case 'review': ui.reviewOpen = !ui.reviewOpen; break;
+    case 'copyreview': {
+      const rv = reviewData(); if (!rv) break;
+      const text = R.reportText(rv.rv, NAMES) + '\n\nEXPORT\n' + JSON.stringify(exportObj());
+      ui.io = 'review';
+      try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (err) { /* textarea shown instead */ }
+      break;
+    }
+    default: return;
+  }
+  render();
+  const ds = document.querySelectorAll('details');
+  opens.forEach((o, i) => { if (ds[i] && o) ds[i].open = true; });
+  if (ui.io && document.getElementById('iobox')) { const t = document.getElementById('iobox'); t.focus(); t.select(); }
+});
+render();
+}
+</script>
+</body>
+</html>
